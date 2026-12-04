@@ -24,13 +24,15 @@ for s in $streams; do
 		! tee name=t \
 		t. ! queue ! gdppay ! filesink "location=$OUT/$s.gdp" \
 		t. ! queue leaky=downstream max-size-buffers=50 ! rtph264depay ! h264parse ! decodebin \
+		! videoconvert ! textoverlay "text=capture $s" valignment=top halignment=left \
 		! videoconvert ! autovideosink sync=false \
 		>"$OUT/$s.log" 2>&1 &
 	pids+=($!)
 done
 
-# Loss as the receiver reports it back over RTCP (reportedLost is cumulative,
-# 24-bit signed), plus round-trip time, once a second.
+# Loss as each reader (this script, and the receiver if running) reports it
+# back over RTCP (reportedLost is cumulative, 24-bit signed), plus round-trip
+# time, once a second.
 (
 	while :; do
 		echo "== $(date +%T.%N | cut -c1-12) ping $(ping -c1 -W1 "$IP" | grep -o 'time=[0-9.]* ms' || echo timeout)"
@@ -38,7 +40,7 @@ done
 import json, sys
 for s in json.load(sys.stdin)["items"]:
     if s["state"] == "read":
-        print(s["path"], "sent", s["outboundRTPPackets"], "reportedLost", s["outboundRTPPacketsReportedLost"])' 2>/dev/null
+        print(s["path"], s["remoteAddr"], "sent", s["outboundRTPPackets"], "reportedLost", s["outboundRTPPacketsReportedLost"])' 2>/dev/null
 		sleep 1
 	done
 ) >"$OUT/stats.log" &
