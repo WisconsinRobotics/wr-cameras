@@ -14,3 +14,6 @@ wheels/
 
 # Ignore .env file
 .env
+
+# Streamer/receiver logs and PID files (run.sh, pipelogs.py)
+logs/

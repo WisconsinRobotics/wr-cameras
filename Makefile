@@ -1,14 +1,17 @@
 ARCH := $(shell dpkg --print-architecture 2>/dev/null)
 
 .PHONY: setup setup-apt setup-aravis setup-hwenc setup-tools setup-camera-net \
-	aravis-install aravis-uninstall stream receive amcrest hotspot uwnet
+	aravis-install aravis-uninstall stream receive logs kill amcrest hotspot uwnet help
+
+help:  ## list targets
+	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 # ---------------------------------------------------------------------------
 # Setup: `make setup` does everything for the current machine (laptop or Pi).
 # Each step is safe to re-run.
 # ---------------------------------------------------------------------------
 
-setup: setup-apt setup-aravis setup-hwenc setup-tools setup-camera-net
+setup: setup-apt setup-aravis setup-hwenc setup-tools setup-camera-net  ## full setup for this machine (laptop or Pi)
 	@echo "Setup complete ($(ARCH))."
 
 GST_PACKAGES = libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
@@ -18,21 +21,21 @@ GST_PACKAGES = libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
 	gstreamer1.0-gl gstreamer1.0-gtk3 gstreamer1.0-qt5 gstreamer1.0-pulseaudio \
 	gstreamer1.0-rtsp
 
-setup-apt:
+setup-apt:  ## apt install GStreamer and friends
 	sudo apt update
 	sudo apt install -y $(GST_PACKAGES) curl dnsmasq-base
 
 # On arm64 (the Pi) the distro Aravis is too old, so use our CI-built .deb.
 # Elsewhere (the laptop, Ubuntu 24.04) the distro one is new enough.
 ifeq ($(ARCH),arm64)
-setup-aravis: aravis-install
+setup-aravis: aravis-install  ## install Aravis (CI .deb on arm64, distro elsewhere)
 else
 setup-aravis:
 	sudo apt install -y aravis-tools aravis-tools-cli gir1.2-aravis-0.8
 endif
 
 # Docker runs MediaMTX; uv runs the Python scripts.
-setup-tools:
+setup-tools:  ## install docker and uv, then uv sync
 	@command -v docker >/dev/null || sudo apt install -y docker.io
 	@groups | grep -qw docker || { sudo usermod -aG docker $$USER; \
 		echo "Added $$USER to the docker group: log out and back in."; }
@@ -44,7 +47,7 @@ setup-tools:
 CAMERA_IFACE ?= enP3p49s0
 CAMERA_SUBNET ?= 10.43.0.1/24
 ifeq ($(ARCH),arm64)
-setup-camera-net:
+setup-camera-net:  ## Pi: share the camera Ethernet port
 	@if nmcli -t -f NAME con show | grep -qx lucid-vision; then \
 		echo "lucid-vision connection already exists."; \
 	else \
@@ -69,7 +72,7 @@ ARAVIS_VERSION ?= 0.8.30
 ARAVIS_DEB = aravis_$(ARAVIS_VERSION)_arm64.deb
 ARAVIS_URL = https://github.com/WisconsinRobotics/wr-cameras/releases/download/aravis-$(ARAVIS_VERSION)/$(ARAVIS_DEB)
 
-aravis-install:
+aravis-install:  ## Pi: install the CI-built Aravis .deb
 	@if dpkg -s aravis-local 2>/dev/null | grep -qx "Version: $(ARAVIS_VERSION)"; then \
 		echo "Aravis $(ARAVIS_VERSION) already installed."; \
 	else \
@@ -79,7 +82,7 @@ aravis-install:
 	fi
 	@gst-inspect-1.0 aravissrc | grep -E "Filename|Version"
 
-aravis-uninstall:  # back to the distro packages
+aravis-uninstall:  ## go back to the distro Aravis packages
 	sudo apt remove -y aravis-local
 	sudo apt install -y aravis-tools-cli libaravis-0.8-0
 	rm -rf ~/.cache/gstreamer-1.0
@@ -95,7 +98,7 @@ aravis-uninstall:  # back to the distro packages
 
 ROCKCHIP_PPA = ppa:jjriek/rockchip-multimedia
 
-setup-hwenc:
+setup-hwenc:  ## Rockchip: install the mpph264enc hardware encoder
 	@if ! grep -qa rockchip /proc/device-tree/compatible 2>/dev/null; then \
 		echo "Not a Rockchip board: skipping the hardware encoder."; \
 	elif gst-inspect-1.0 --exists mpph264enc; then \
@@ -116,22 +119,32 @@ setup-hwenc:
 # Running
 # ---------------------------------------------------------------------------
 
+# stream and receive start in the background and hand the terminal back; see
+# run.sh. Everything they print goes to logs/. To run one in the foreground
+# instead, use `uv run streamer.py` / `uv run receiver.py --ip ...`.
+
 # FULL_RES=1: Tritons at full 1440x1080 instead of 640x480.
 FULL_RES ?= 0
-stream: streamer.py
-	uv run streamer.py $(if $(filter 1,$(FULL_RES)),--full-res)
+stream: streamer.py  ## start the streamer in the background (FULL_RES=1 for 1440x1080)
+	@./run.sh start streamer streamer.py $(if $(filter 1,$(FULL_RES)),--full-res)
 
 IP ?= 10.42.0.61
-receive: receiver.py
-	uv run receiver.py --ip $(IP)
+receive: receiver.py  ## start the receiver in the background (IP=...)
+	@./run.sh start receiver receiver.py --ip $(IP)
 
-amcrest: amcrest.py
+logs:  ## tmux grid with a pane per log; panes appear as cameras connect
+	@./run.sh logs
+
+kill:  ## stop the streamer and receiver
+	@./run.sh kill
+
+amcrest: amcrest.py  ## run the Amcrest camera script with .env loaded
 	set -a; . ./.env; set +a; uv run amcrest.py
 
-hotspot:
+hotspot:  ## connect to the laptop hotspot
 	sudo nmcli dev wifi rescan
 	sudo nmcli dev wifi connect "josephs-laptop"
 
-uwnet:
+uwnet:  ## connect to UWNet
 	sudo nmcli dev wifi rescan
 	sudo nmcli dev wifi connect "UWNet"

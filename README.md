@@ -10,6 +10,21 @@ If you are on VSCode, you may need to add the following to your `settings.json`:
 }
 ```
 
+## Running
+
+`make stream` (on the Pi) and `make receive IP=...` (on the laptop) start in
+the background and give the terminal back. Then:
+
+- `make logs` opens a tmux grid with one pane per log: the main process plus
+  one per stream, with new panes appearing as cameras connect. `Ctrl-b d`
+  leaves it; `make logs` again re-attaches.
+- `make kill` stops the streamer and receiver (and MediaMTX with it).
+
+Everything goes to `logs/` (gitignored): `streamer.log`, `streamer/<camera>.log`,
+and the same for the receiver. Per-stream logs restart empty on each run but
+keep earlier crashes within a run, so a pipeline's error stays above its
+restart marker.
+
 ## Networking: why UDP
 
 The cameras have to stream over limited, lossy links (radio, weak WiFi), so the

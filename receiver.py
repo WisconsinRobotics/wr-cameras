@@ -1,8 +1,12 @@
 import argparse
+import signal
 import subprocess
+import sys
 import time
 
 import requests
+
+import pipelogs
 
 POLL_INTERVAL = 2  # s between checks for new or restarted streams
 
@@ -13,10 +17,11 @@ def get_ready_streams(ip) -> list[str]:
 	return [item["name"] for item in resp.json()["items"] if item["ready"]]
 
 
-def receive_stream(ip, name) -> subprocess.Popen:
-	return subprocess.Popen(
+def receive_stream(ip, name, log_dir) -> subprocess.Popen:
+	return pipelogs.launch(
+		log_dir,
+		name,
 		[
-			"gst-launch-1.0",
 			"rtspsrc",
 			f"location=rtsp://{ip}:8554/{name}",
 			"protocols=udp",  # deliberate, see README "Networking: why UDP"
@@ -41,6 +46,11 @@ def main():
 	parser.add_argument("-i", "--ip", required=True, help="IP of the streamer host (e.g. 172.10.0.5)")
 	args = parser.parse_args()
 
+	log_dir = pipelogs.start_run("receiver")
+	# `make kill` sends SIGTERM: exit through the finally below so the
+	# pipelines (and their video windows) close too.
+	signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+
 	# Keep polling so streams that drop out (camera lost, streamer restarted,
 	# link down) reopen on their own once they're back.
 	procs: dict[str, subprocess.Popen] = {}
@@ -62,7 +72,7 @@ def main():
 				for name in streams:
 					if name not in procs or procs[name].poll() is not None:
 						print(f"Receiving stream: {name}")
-						procs[name] = receive_stream(args.ip, name)
+						procs[name] = receive_stream(args.ip, name, log_dir)
 			time.sleep(POLL_INTERVAL)
 	except KeyboardInterrupt:
 		pass

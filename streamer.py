@@ -15,6 +15,8 @@ from pathlib import Path
 import docker
 import requests
 
+import pipelogs
+
 MEDIAMTX_CONFIG = Path(__file__).with_name("mediamtx.yml")
 
 # Supervision: cameras can drop out at any time, so the streamer keeps
@@ -336,13 +338,14 @@ def rtsp_sink(host, stream_name) -> list[str]:
 	]
 
 
-def launch_camera(source, stream_name, host) -> subprocess.Popen:
-	"""Start a pipeline publishing `source` to MediaMTX at `host`.
+def launch_camera(source, stream_name, host, log_dir) -> subprocess.Popen:
+	"""Start a pipeline publishing `source` to MediaMTX at `host`, logging to
+	<log_dir>/<stream_name>.log.
 
 	`host` must be the container's bridge IP, not 127.0.0.1: going through
 	docker-proxy rewrites the UDP source port and breaks MediaMTX's check."""
 	print(f"{stream_name}: launching")
-	return subprocess.Popen(["gst-launch-1.0", *source, "!", *rtsp_sink(host, stream_name)])
+	return pipelogs.launch(log_dir, stream_name, [*source, "!", *rtsp_sink(host, stream_name)])
 
 
 def stop_processes(procs):
@@ -373,8 +376,9 @@ class Supervisor:
 	"""Keeps one pipeline running per connected camera, restarting any that
 	exit or stall, and picking up cameras that appear later."""
 
-	def __init__(self, mediamtx, full_res=False):
+	def __init__(self, mediamtx, log_dir, full_res=False):
 		self.mediamtx = mediamtx
+		self.log_dir = log_dir
 		self.full_res = full_res
 		self.pipelines: dict[str, Pipeline] = {}
 		self.waiting = False
@@ -386,7 +390,7 @@ class Supervisor:
 		self.waiting = not cameras
 		for name, prepare in cameras.items():
 			if name not in self.pipelines:
-				proc = launch_camera(prepare(), name, self.mediamtx.ip)
+				proc = launch_camera(prepare(), name, self.mediamtx.ip, self.log_dir)
 				self.pipelines[name] = Pipeline(proc, time.monotonic() + STARTUP_GRACE)
 
 	def reap(self):
@@ -441,8 +445,9 @@ def main():
 	)
 	args = parser.parse_args()
 
+	log_dir = pipelogs.start_run("streamer")  # before atexit.register(cleanup)
 	mediamtx = MediaMTXContainer()
-	supervisor = Supervisor(mediamtx, args.full_res)
+	supervisor = Supervisor(mediamtx, log_dir, args.full_res)
 
 	def cleanup():
 		supervisor.stop()
