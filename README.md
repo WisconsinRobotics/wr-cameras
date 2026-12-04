@@ -40,7 +40,9 @@ only briefly:
   refreshes the picture as a rolling stripe instead of sending whole keyframes.
   A lost packet smears the image for at most 15 frames (0.5 s at 30 fps), and
   there are no periodic keyframe bursts to overflow the link.
-  `vbv-buf-capacity=200` caps bitrate spikes. Lower `bitrate` if the link is
+  `vbv-buf-capacity=200` caps bitrate spikes. `slice-max-size=1200` cuts each
+  frame into slices that fit in one RTP packet, so a lost packet costs one
+  slice instead of the rest of the frame. Lower `bitrate` if the link is
   tighter than about 1.5 Mbit/s per camera.
   On the Orange Pi the streamer uses the hardware encoder (`mpph264enc`) if
   it passes a quick test at startup, and falls back to x264 otherwise. The
@@ -51,6 +53,5 @@ only briefly:
   dropped. `udp-buffer-size` absorbs bursts. Linux caps the buffer at
   `net.core.rmem_max` (about 208 KB by default); to raise the cap, run:
   `sudo sysctl -w net.core.rmem_max=2097152`.
-
 Short horizontal smears that clear on their own are packet loss. Smears that
 never clear point to a different problem.

@@ -13,9 +13,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import docker
-import requests
-
 import pipelogs
+import requests
 
 MEDIAMTX_CONFIG = Path(__file__).with_name("mediamtx.yml")
 
@@ -277,6 +276,10 @@ X264_ENCODER = [
 	"intra-refresh=true",
 	"key-int-max=15",
 	"vbv-buf-capacity=200",  # cap bitrate spikes to ~200 ms of data
+	# Cut each frame into slices that fit in one RTP packet (payloader MTU is
+	# 1400). A lost packet then costs one slice, which the receiver conceals,
+	# instead of the rest of the frame decoding as garbage stripes.
+	"option-string=slice-max-size=1200",
 ]
 
 # Rockchip hardware encoder (Orange Pi 5 Plus / RK3588), from the

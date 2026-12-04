@@ -4,9 +4,8 @@ import subprocess
 import sys
 import time
 
-import requests
-
 import pipelogs
+import requests
 
 POLL_INTERVAL = 2  # s between checks for new or restarted streams
 
